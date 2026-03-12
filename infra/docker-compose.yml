@@ -1,0 +1,78 @@
+version: '3.9'
+
+# ============================================================
+# PostgREST API for btn_warehouse
+#
+# Local dev:
+#   Joins the by-the-numbers-airflow Docker network so PostgREST
+#   can reach the postgres container by service name.
+#   Requires the airflow stack to be running first.
+#
+#   docker compose --env-file ../.env up -d
+#
+# Production (with TLS via Caddy):
+#   Set DOMAIN and PGRST_DB_URI in .env, then:
+#
+#   docker compose --env-file ../.env --profile production up -d
+# ============================================================
+
+services:
+
+  postgrest:
+    image: postgrest/postgrest:v12.2.0
+    environment:
+      PGRST_DB_URI: ${PGRST_DB_URI}
+      PGRST_DB_SCHEMA: api
+      PGRST_DB_ANON_ROLE: web_anon
+      PGRST_OPENAPI_SERVER_PROXY_URI: ${PGRST_OPENAPI_SERVER_PROXY_URI:-http://localhost:3000}
+      PGRST_LOG_LEVEL: ${PGRST_LOG_LEVEL:-info}
+      # CORS: allow all origins in local dev.
+      # In production, set to your frontend domain in .env.
+      PGRST_SERVER_CORS_ALLOWED_ORIGINS: ${PGRST_SERVER_CORS_ALLOWED_ORIGINS:-*}
+      # Hard cap on rows returned per request. Prevents accidental
+      # full-table fetches (metrics_history has ~74k rows unfiltered).
+      # Frontend should always filter by country_code and/or metric.
+      PGRST_DB_MAX_ROWS: ${PGRST_DB_MAX_ROWS:-5000}
+    ports:
+      # Exposed directly in local dev. In production, Caddy handles
+      # inbound traffic — remove or comment out this port mapping.
+      - "3000:3000"
+    networks:
+      - api
+      - airflow_db
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["production"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - api
+    depends_on:
+      - postgrest
+    restart: unless-stopped
+
+networks:
+  # Internal network shared between services in this stack.
+  api:
+    driver: bridge
+
+  # External network created by by-the-numbers-airflow.
+  # Name follows Docker Compose's default: {project_dir}_default.
+  # If your airflow stack uses a different project name, update this.
+  airflow_db:
+    external: true
+    name: infra_default
+
+volumes:
+  caddy-data:
+  caddy-config:

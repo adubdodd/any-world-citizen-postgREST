@@ -1,0 +1,28 @@
+{env.DOMAIN} {
+    # Automatic HTTPS via Let's Encrypt.
+    # Caddy handles cert provisioning and renewal — no other config needed.
+
+    reverse_proxy postgrest:3000 {
+        # Strip the /api prefix if you want to namespace the endpoint.
+        # Uncomment and adjust if your frontend expects /api/... URLs:
+        # header_up Host {upstream_hostport}
+    }
+
+    # Security headers
+    header {
+        # Prevent MIME sniffing
+        X-Content-Type-Options "nosniff"
+        # Basic XSS protection
+        X-Frame-Options "DENY"
+        # Remove Server header
+        -Server
+    }
+
+    # Optional: rate limiting requires the caddy-ratelimit plugin.
+    # See https://github.com/mholt/caddy-ratelimit if you need it.
+
+    log {
+        output stdout
+        format json
+    }
+}
